@@ -1543,207 +1543,338 @@ if total > 0:
 # --------------------------------
 
 
-
-
-
-
-
-
-
-
-
-
-
 import streamlit as st
-import csv
-from pathlib import Path
+import pandas as pd
 from datetime import date
+from pathlib import Path
+import uuid
 
-# --------------------------------
-# 1. SET UP THE APPLICATION
-# --------------------------------
-
+# =====================================================
+# PAGE SETTINGS
+# =====================================================
 st.set_page_config(
-    page_title="Student Money Tracker",
-    page_icon="💰"
+    page_title="Student Money Manager",
+    page_icon="💰",
+    layout="wide"
 )
 
-st.title("💰 My Money Tracker")
-st.write("Track your allowance and daily expenses!")
+# CSV file is stored in the same folder as this Python file.
+DATA_FILE = Path(__file__).parent / "transactions.csv"
+CURRENCY = "Rp"  # Change this if you want another currency symbol.
 
-# File where our records will be saved
-FILE = Path(_file_).with_name("money_records.csv")
+COLUMNS = ["id", "type", "date", "description", "category", "amount"]
 
-COLUMNS = [
-    "date", "type", "category",
-    "description", "amount"
-]
+# =====================================================
+# DESIGN
+# =====================================================
+st.markdown("""
+<style>
+    .main-title {
+        font-size: 2.3rem;
+        font-weight: 800;
+        text-align: center;
+        margin-bottom: 0;
+    }
+    .subtitle {
+        text-align: center;
+        color: #888;
+        margin-bottom: 1.5rem;
+    }
+    div[data-testid="stMetric"] {
+        background: rgba(128, 128, 128, 0.08);
+        border: 1px solid rgba(128, 128, 128, 0.18);
+        padding: 16px;
+        border-radius: 14px;
+    }
+    .section-note {
+        color: #888;
+        font-size: 0.9rem;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+# =====================================================
+# DATA FUNCTIONS
+# =====================================================
+def load_transactions():
+    """Load saved transactions, or return an empty table."""
+    if DATA_FILE.exists():
+        try:
+            df = pd.read_csv(DATA_FILE)
+
+            # Ensure older or incomplete CSV files have all columns.
+            for column in COLUMNS:
+                if column not in df.columns:
+                    df[column] = ""
+
+            df = df[COLUMNS]
+            df["amount"] = pd.to_numeric(df["amount"], errors="coerce").fillna(0)
+            return df
+
+        except (pd.errors.EmptyDataError, pd.errors.ParserError, OSError):
+            st.warning("The saved CSV could not be read. Starting with an empty transaction list.")
+
+    return pd.DataFrame(columns=COLUMNS)
 
 
-# --------------------------------
-# 2. FUNCTIONS FOR SAVING DATA
-# --------------------------------
-
-def load_records():
-    if not FILE.exists():
-        return []
-
-    with open(FILE, "r", newline="", encoding="utf-8") as f:
-        return list(csv.DictReader(f))
+def save_transactions(df):
+    """Save all transactions to the CSV file."""
+    df.to_csv(DATA_FILE, index=False)
 
 
-def save_records(records):
-    with open(FILE, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=COLUMNS)
-        writer.writeheader()
-        writer.writerows(records)
+def money(value):
+    """Format an amount for display."""
+    return f"{CURRENCY} {value:,.2f}"
 
 
-# Load any previously saved records
-records = load_records()
+# Load once at the start of each app run.
+if "transactions" not in st.session_state:
+    st.session_state.transactions = load_transactions()
 
-
-# --------------------------------
-# 3. ADD ALLOWANCE OR EXPENSE
-# --------------------------------
-
-st.subheader("➕ Add New Transaction")
-
-transaction_type = st.radio(
-    "Transaction type:",
-    ["Allowance", "Expense"],
-    horizontal=True
+# =====================================================
+# HEADER
+# =====================================================
+st.markdown(
+    '<div class="main-title">💰 Student Money Manager</div>',
+    unsafe_allow_html=True
+)
+st.markdown(
+    '<div class="subtitle">Track your allowance, manage your spending, and save smarter!</div>',
+    unsafe_allow_html=True
 )
 
-if transaction_type == "Allowance":
-    categories = ["Parents", "Gift", "Other"]
+# =====================================================
+# DASHBOARD
+# =====================================================
+df = st.session_state.transactions.copy()
+
+if not df.empty:
+    allowance_total = df.loc[df["type"] == "Allowance", "amount"].sum()
+    expense_total = df.loc[df["type"] == "Expense", "amount"].sum()
 else:
-    categories = [
-        "Food", "Transport", "School",
-        "Shopping", "Other"
-    ]
+    allowance_total = 0.0
+    expense_total = 0.0
 
-with st.form("transaction_form", clear_on_submit=True):
-    category = st.selectbox("Category", categories)
+balance = allowance_total - expense_total
 
-    description = st.text_input(
-        "Description",
-        placeholder="Example: School lunch"
-    )
+st.subheader("📊 Money Dashboard")
 
-    amount = st.number_input(
-        "Amount (Rp)",
-        min_value=0,
-        value=0,
-        step=1000
-    )
+m1, m2, m3 = st.columns(3)
+m1.metric("💵 Total Allowance", money(allowance_total))
+m2.metric("🛍️ Total Expenses", money(expense_total))
+m3.metric("💰 Remaining Balance", money(balance))
 
-    transaction_date = st.date_input(
-        "Date",
-        value=date.today()
-    )
-
-    add = st.form_submit_button("Save Transaction")
-
-if add:
-    if amount <= 0:
-        st.warning("Please enter an amount greater than 0!")
-    else:
-        new_record = {
-            "date": str(transaction_date),
-            "type": transaction_type,
-            "category": category,
-            "description": description.strip(),
-            "amount": amount
-        }
-
-        records.append(new_record)
-        save_records(records)
-        st.rerun()
-
-
-# --------------------------------
-# 4. CALCULATE MONEY
-# --------------------------------
-
-total_allowance = 0
-total_expenses = 0
-
-for record in records:
-    money = int(record["amount"])
-
-    if record["type"] == "Allowance":
-        total_allowance += money
-    else:
-        total_expenses += money
-
-balance = total_allowance - total_expenses
-
-
-# --------------------------------
-# 5. DISPLAY THE DASHBOARD
-# --------------------------------
-
-st.subheader("📊 My Money Summary")
-
-col1, col2, col3 = st.columns(3)
-
-col1.metric(
-    "Total Allowance",
-    f"Rp {total_allowance:,}"
-)
-
-col2.metric(
-    "Total Expenses",
-    f"Rp {total_expenses:,}"
-)
-
-col3.metric(
-    "Remaining Balance",
-    f"Rp {balance:,}"
-)
-
-if balance < 0:
-    st.error("⚠️ You spent more than your allowance!")
+if balance > 0:
+    st.success("You're doing well! Keep managing your money wisely.")
 elif balance == 0:
-    st.info("Your balance is zero.")
+    st.info("Your allowance and expenses are currently equal.")
 else:
-    st.success("You still have money remaining!")
+    st.warning("Your expenses are higher than your recorded allowance.")
 
+st.divider()
 
-# --------------------------------
-# 6. SHOW TRANSACTION HISTORY
-# --------------------------------
+# =====================================================
+# ADD TRANSACTIONS
+# =====================================================
+st.subheader("📝 Record a Transaction")
 
-st.subheader("📋 Transaction History")
+allowance_tab, expense_tab = st.tabs(["➕ Add Allowance", "➖ Add Expense"])
 
-if len(records) == 0:
-    st.info("No transactions recorded yet.")
+with allowance_tab:
+    st.write("Record money you received.")
+
+    with st.form("allowance_form", clear_on_submit=True):
+        source = st.text_input(
+            "Where did the money come from?",
+            placeholder="Example: Parents, birthday gift, savings"
+        )
+        allowance_amount = st.number_input(
+            "Amount received",
+            min_value=0.01,
+            value=10.00,
+            step=1.00,
+            format="%.2f"
+        )
+        allowance_date = st.date_input("Date received", value=date.today())
+
+        allowance_submit = st.form_submit_button(
+            "💚 Save Allowance",
+            use_container_width=True,
+            type="primary"
+        )
+
+    if allowance_submit:
+        if not source.strip():
+            st.error("Please enter where the money came from.")
+        else:
+            new_record = {
+                "id": str(uuid.uuid4()),
+                "type": "Allowance",
+                "date": allowance_date.isoformat(),
+                "description": source.strip(),
+                "category": "Income",
+                "amount": float(allowance_amount)
+            }
+
+            updated = pd.concat(
+                [st.session_state.transactions, pd.DataFrame([new_record])],
+                ignore_index=True
+            )
+            st.session_state.transactions = updated
+            save_transactions(updated)
+            st.success("Allowance saved successfully!")
+            st.rerun()
+
+with expense_tab:
+    st.write("Record something you bought or paid for.")
+
+    with st.form("expense_form", clear_on_submit=True):
+        description = st.text_input(
+            "What did you spend the money on?",
+            placeholder="Example: Lunch, bus fare, notebook"
+        )
+        expense_category = st.selectbox(
+            "Expense category",
+            [
+                "Food",
+                "Transportation",
+                "School Supplies",
+                "Shopping",
+                "Others"
+            ]
+        )
+        expense_amount = st.number_input(
+            "Amount spent",
+            min_value=0.01,
+            value=1.00,
+            step=1.00,
+            format="%.2f"
+        )
+        expense_date = st.date_input("Date spent", value=date.today())
+
+        expense_submit = st.form_submit_button(
+            "❤️ Save Expense",
+            use_container_width=True,
+            type="primary"
+        )
+
+    if expense_submit:
+        if not description.strip():
+            st.error("Please describe what you spent the money on.")
+        else:
+            new_record = {
+                "id": str(uuid.uuid4()),
+                "type": "Expense",
+                "date": expense_date.isoformat(),
+                "description": description.strip(),
+                "category": expense_category,
+                "amount": float(expense_amount)
+            }
+
+            updated = pd.concat(
+                [st.session_state.transactions, pd.DataFrame([new_record])],
+                ignore_index=True
+            )
+            st.session_state.transactions = updated
+            save_transactions(updated)
+            st.success("Expense saved successfully!")
+            st.rerun()
+
+st.divider()
+
+# =====================================================
+# TRANSACTION HISTORY
+# =====================================================
+st.subheader("📚 Transaction History")
+
+df = st.session_state.transactions.copy()
+
+if df.empty:
+    st.info("No transactions yet. Add your first allowance or expense above!")
 else:
+    # Newest transactions first.
+    display_df = df.copy()
+    display_df["date"] = pd.to_datetime(display_df["date"], errors="coerce")
+    display_df = display_df.sort_values("date", ascending=False)
+
+    # Friendly display table.
+    history = display_df[["date", "type", "description", "category", "amount"]].copy()
+    history["date"] = history["date"].dt.strftime("%Y-%m-%d")
+    history["amount"] = history.apply(
+        lambda row: (
+            f"+ {money(row['amount'])}"
+            if row["type"] == "Allowance"
+            else f"- {money(row['amount'])}"
+        ),
+        axis=1
+    )
+    history.columns = ["Date", "Type", "Description", "Category", "Amount"]
+
     st.dataframe(
-        list(reversed(records)),
+        history,
         use_container_width=True,
         hide_index=True
     )
 
-    # Delete an incorrect record
-    st.subheader("🗑️ Delete a Transaction")
+    # =================================================
+    # DELETE TRANSACTION
+    # =================================================
+    st.subheader("🗑️ Delete an Incorrect Transaction")
+    st.caption("Choose the transaction carefully. Deleting it also updates the CSV file.")
 
-    selected = st.selectbox(
-        "Choose a transaction:",
-        options=list(range(len(records))),
-        format_func=lambda i: (
-            f"{records[i]['date']} - "
-            f"{records[i]['description']} "
-            f"({records[i]['type']}) - "
-            f"Rp {records[i]['amount']}"
+    options = {}
+    for _, row in df.iterrows():
+        label = (
+            f"{row['date']} | {row['type']} | "
+            f"{row['description']} | {money(float(row['amount']))}"
         )
+        options[label] = row["id"]
+
+    selected_label = st.selectbox(
+        "Select a transaction to delete",
+        list(options.keys())
     )
 
-    if st.button("Delete Selected Transaction"):
-        records.pop(selected)
-        save_records(records)
+    if st.button("🗑️ Delete Selected Transaction", type="secondary"):
+        selected_id = options[selected_label]
+        updated = df[df["id"] != selected_id].copy()
+        st.session_state.transactions = updated
+        save_transactions(updated)
+        st.success("Transaction deleted.")
         st.rerun()
+
+st.divider()
+
+# =====================================================
+# CSV DOWNLOAD / STORAGE INFORMATION
+# =====================================================
+st.subheader("💾 Your Data")
+
+if DATA_FILE.exists():
+    st.success(f"Your transactions are being saved automatically in: {DATA_FILE.name}")
+else:
+    st.info("Your CSV file will be created automatically when you save your first transaction.")
+
+csv_data = st.session_state.transactions.to_csv(index=False).encode("utf-8")
+
+st.download_button(
+    label="⬇️ Download Transactions CSV",
+    data=csv_data,
+    file_name="my_money_transactions.csv",
+    mime="text/csv",
+    use_container_width=True
+)
+
+st.caption(
+    "Note: The CSV file is stored beside this Python script. "
+    "Keep the CSV file if you move or back up your project."
+)
+
+
+
+
+
+
 
 
 
