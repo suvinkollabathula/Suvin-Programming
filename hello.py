@@ -1554,8 +1554,7 @@ import uuid
 # =====================================================
 st.set_page_config(
     page_title="Student Money Manager",
-    page_icon="💰",
-    layout="wide"
+    page_icon="💰"
 )
 
 # CSV file is stored in the same folder as this Python file.
