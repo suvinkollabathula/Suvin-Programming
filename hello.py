@@ -1533,3 +1533,219 @@ if total > 0:
     st.progress(completed / total)
     st.write(f"Completed {completed} out of {total} tasks!")
 
+
+
+
+
+
+# --------------------------------
+# New TASK
+# --------------------------------
+
+
+
+
+
+
+
+
+
+
+
+
+
+import streamlit as st
+import csv
+from pathlib import Path
+from datetime import date
+
+# --------------------------------
+# 1. SET UP THE APPLICATION
+# --------------------------------
+
+st.set_page_config(
+    page_title="Student Money Tracker",
+    page_icon="💰"
+)
+
+st.title("💰 My Money Tracker")
+st.write("Track your allowance and daily expenses!")
+
+# File where our records will be saved
+FILE = Path(_file_).with_name("money_records.csv")
+
+COLUMNS = [
+    "date", "type", "category",
+    "description", "amount"
+]
+
+
+# --------------------------------
+# 2. FUNCTIONS FOR SAVING DATA
+# --------------------------------
+
+def load_records():
+    if not FILE.exists():
+        return []
+
+    with open(FILE, "r", newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def save_records(records):
+    with open(FILE, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=COLUMNS)
+        writer.writeheader()
+        writer.writerows(records)
+
+
+# Load any previously saved records
+records = load_records()
+
+
+# --------------------------------
+# 3. ADD ALLOWANCE OR EXPENSE
+# --------------------------------
+
+st.subheader("➕ Add New Transaction")
+
+transaction_type = st.radio(
+    "Transaction type:",
+    ["Allowance", "Expense"],
+    horizontal=True
+)
+
+if transaction_type == "Allowance":
+    categories = ["Parents", "Gift", "Other"]
+else:
+    categories = [
+        "Food", "Transport", "School",
+        "Shopping", "Other"
+    ]
+
+with st.form("transaction_form", clear_on_submit=True):
+    category = st.selectbox("Category", categories)
+
+    description = st.text_input(
+        "Description",
+        placeholder="Example: School lunch"
+    )
+
+    amount = st.number_input(
+        "Amount (Rp)",
+        min_value=0,
+        value=0,
+        step=1000
+    )
+
+    transaction_date = st.date_input(
+        "Date",
+        value=date.today()
+    )
+
+    add = st.form_submit_button("Save Transaction")
+
+if add:
+    if amount <= 0:
+        st.warning("Please enter an amount greater than 0!")
+    else:
+        new_record = {
+            "date": str(transaction_date),
+            "type": transaction_type,
+            "category": category,
+            "description": description.strip(),
+            "amount": amount
+        }
+
+        records.append(new_record)
+        save_records(records)
+        st.rerun()
+
+
+# --------------------------------
+# 4. CALCULATE MONEY
+# --------------------------------
+
+total_allowance = 0
+total_expenses = 0
+
+for record in records:
+    money = int(record["amount"])
+
+    if record["type"] == "Allowance":
+        total_allowance += money
+    else:
+        total_expenses += money
+
+balance = total_allowance - total_expenses
+
+
+# --------------------------------
+# 5. DISPLAY THE DASHBOARD
+# --------------------------------
+
+st.subheader("📊 My Money Summary")
+
+col1, col2, col3 = st.columns(3)
+
+col1.metric(
+    "Total Allowance",
+    f"Rp {total_allowance:,}"
+)
+
+col2.metric(
+    "Total Expenses",
+    f"Rp {total_expenses:,}"
+)
+
+col3.metric(
+    "Remaining Balance",
+    f"Rp {balance:,}"
+)
+
+if balance < 0:
+    st.error("⚠️ You spent more than your allowance!")
+elif balance == 0:
+    st.info("Your balance is zero.")
+else:
+    st.success("You still have money remaining!")
+
+
+# --------------------------------
+# 6. SHOW TRANSACTION HISTORY
+# --------------------------------
+
+st.subheader("📋 Transaction History")
+
+if len(records) == 0:
+    st.info("No transactions recorded yet.")
+else:
+    st.dataframe(
+        list(reversed(records)),
+        use_container_width=True,
+        hide_index=True
+    )
+
+    # Delete an incorrect record
+    st.subheader("🗑️ Delete a Transaction")
+
+    selected = st.selectbox(
+        "Choose a transaction:",
+        options=list(range(len(records))),
+        format_func=lambda i: (
+            f"{records[i]['date']} - "
+            f"{records[i]['description']} "
+            f"({records[i]['type']}) - "
+            f"Rp {records[i]['amount']}"
+        )
+    )
+
+    if st.button("Delete Selected Transaction"):
+        records.pop(selected)
+        save_records(records)
+        st.rerun()
+
+
+
+
+
